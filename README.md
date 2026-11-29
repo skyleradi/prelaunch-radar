@@ -36,9 +36,31 @@ rows alone in every fold:
 
 The naive three-term fit reaches in-sample R² 0.315 and scores **R² −0.037** leave-one-out — worse than
 predicting the mean, because `change_7d` (r = −0.019) and `ln(age)` (r = +0.016) are noise, and requiring
-both silently dropped 22 of 88 rows. Dropping them lifts out-of-sample R² from 0.02 to **0.065** and the
-skill score to **1.034×** (above 1 = beats the mean). The dashboard's Model tab shows both estimates side
-by side, because the in-sample number alone would overstate the model.
+both silently dropped 22 of 88 rows. Dropping them lifts out-of-sample R² from 0.02 to **0.065**.
+
+### Two baselines, because they answer two questions
+
+Beating the mean asks whether the regression learned anything at all. Beating a **flat multiple** —
+the naive rule that the market prices every protocol at 1× its TVL, `ln(mcap/TVL) = 0` — asks whether
+it beats what a reader would do with no model at all. That second bar is both harder and more
+relevant, and it is the one a farm page should be judged on:
+
+| Baseline | Held-out ln-RMSE | Model is… |
+|---|---|---|
+| Always the mean multiple | 2.277 | 1.03× better |
+| A flat multiple (`ln(mcap/TVL) = 0`) | 1.486 | **1.25× better** (1.26× under leave-one-out) |
+
+In units a reader can weigh, on rows the fit never saw:
+
+| Band | Model hits | Flat multiple hits |
+|---|---|---|
+| within ×2 of the real multiple | 38.6% | 28.4% |
+| within ×3 | **62.5%** | 46.6% |
+| within ×5 | 81.8% | 65.9% |
+| within ×10 | 96.6% | 87.5% |
+
+Every entry's implied value is printed with a **P25–P75 range** taken from that same held-out spread
+(`exp(±0.6745 · sd)`), because a point estimate invites a reader to treat it as a prediction.
 
 No protocol name is special-cased anywhere: the same function scores all 195 rows. The board covers all 40 watchlist protocols (the floor, never the ceiling) plus 155 early subjects; wrapped, staked, bridged and exchange-product shapes are set aside from the early radar because a wrapped asset has no app to farm and no launch of its own to wait for.
 

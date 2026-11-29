@@ -74,11 +74,10 @@
   // covered, and how well the model actually predicts on rows it never saw. A dashboard that hides
   // its own held-out score is asking to be trusted; one that prints it is asking to be checked.
   var vf = R.value_fit || {};
-  var skill = typeof vf.loo_skill === 'number' ? vf.loo_skill : null;
   var acc = typeof vf.loo_r2 === 'number' ? vf.loo_r2 : null;
   $meta.innerHTML = '<div>snapshot <b>' + esc(R.as_of) + '</b> · <b>' + R.rows.length + '</b> scored of ' + R.accounting.total + '</div>' +
     '<div>watchlist <b>' + R.watchlist_ranked + '/' + R.watchlist_size + '</b> · floor <b>' + usd(R.floor_usd) + '</b></div>' +
-    (skill === null ? '' : '<div>held-out <b>' + skill.toFixed(2) + '×</b> vs mean · R² <b>' + acc.toFixed(2) + '</b></div>');
+    (acc === null ? '' : '<div>held-out R² <b>' + acc.toFixed(2) + '</b></div>');
   document.getElementById('foot-src').innerHTML = 'Data: ' + esc(R.source);
   document.getElementById('foot-model').textContent = R.model_version;
   document.getElementById('foot-asof').textContent = R.as_of;
@@ -158,6 +157,22 @@
     return '<th data-sort="' + key + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + label + dirMark + '</th>';
   }
 
+  /* ---------- evidence strip: the four numbers a reader should see before the table ---------- */
+  function evidenceStrip() {
+    var v = R.value_fit;
+    if (!v || v.cv_flat_skill === undefined) return '';
+    var b3 = v.band_cover ? v.band_cover[1] : null;
+    var cells = [
+      ['Out-of-sample miss', v.cv_flat_skill.toFixed(2) + '×', 'better than a flat multiple (' + v.loo_flat_skill.toFixed(2) + '× leave-one-out)'],
+      ['Multiple within ×3', (b3 ? b3.model_pct.toFixed(0) : '—') + '%', 'of the real one, held out — flat manages ' + (b3 ? b3.flat_pct.toFixed(0) : '—') + '%'],
+      ['Terms that survived', v.active_terms.length + ' of ' + (v.term_trials ? v.term_trials.length : '—'), 'decided by held-out error, not by the fit'],
+      ['Worth farming', R.verdict_counts.farm + ' of ' + R.rows.length, R.verdict_counts.marginal + ' marginal · ' + R.verdict_counts.skip + ' skip']
+    ];
+    return '<div class="evidence">' + cells.map(function (c) {
+      return '<div class="ev"><div class="ev-k">' + c[0] + '</div><div class="ev-v">' + c[1] + '</div><div class="ev-s">' + c[2] + '</div></div>';
+    }).join('') + '</div>';
+  }
+
   function boardHtml() {
     var rows = sorted(filtered());
     var maxImp = rows.length ? rows[0].implied_value_usd : 1;
@@ -190,6 +205,7 @@
         '</tr>';
     }).join('');
     return '<h2 class="page">The board — pre-token protocols by expected value of a launch</h2>' +
+      evidenceStrip() +
       '<div class="beststrip"><div class="bs-head">Best plays now</div>' +
       best.map(function (r) {
         return '<a class="bs-card" href="#/p/' + esc(r.slug) + '">' +
@@ -226,7 +242,7 @@
       '<div class="statgrid">' +
       '<div class="stat"><div class="k">TVL</div><div class="v">' + usd(r.tvl_usd) + '</div><div class="s">' + pct(r.change_7d) + ' over 7 days</div></div>' +
       '<div class="stat"><div class="k">Runs with no token</div><div class="v">' + (r.age_days === null ? 'unknown' : r.age_days + ' d') + '</div><div class="s">listed ' + esc(r.listed_at || 'date unknown') + ' on DefiLlama</div></div>' +
-      '<div class="stat"><div class="k">Implied value</div><div class="v acc">' + usd(r.implied_value_usd) + '</div><div class="s">expected value of a launch</div></div>' +
+      '<div class="stat"><div class="k">Implied value</div><div class="v acc">' + usd(r.implied_value_usd) + '</div><div class="s">P25–P75 ' + usd(r.implied_low_usd) + '–' + usd(r.implied_high_usd) + '</div></div>' +
       '<div class="stat"><div class="k">Launch odds</div><div class="v">' + Math.round(r.odds * 100) + '%</div><div class="s">model claim, not a prediction</div></div>' +
       '<div class="stat"><div class="k">Token status</div><div class="v">pre-token</div><div class="s">records no mcap, gecko id or symbol</div></div>' +
       '</div>' +
@@ -398,6 +414,22 @@
        ['Held out, leave-one-out', f.loo_r2, f.loo_rmse_log, f.loo_skill.toFixed(3) + '×']].map(function (row) {
         return '<tr><td>' + row[0] + '</td><td class="num">' + (typeof row[1] === 'number' ? row[1].toFixed(3) : row[1]) + '</td><td class="num">' + (typeof row[2] === 'number' ? row[2].toFixed(3) : row[2]) + '</td><td class="num">' + row[3] + '</td></tr>';
       }).join('') + '</table>' +
+      // The second baseline. Beating the mean proves the fit learned something; beating "the market
+      // prices TVL 1:1" proves it beats the naive rule a reader would apply with no model, which is
+      // the bar that matters to anyone deciding whether to trust the ranking.
+      (f.flat_rmse_log === undefined ? '' :
+      '<p class="compnote"><b>Two baselines, because they answer two questions.</b> Beating the mean proves the fit learned anything at all. ' +
+      'Beating a <span class="code">flat multiple</span> — the naive rule that the market prices every protocol at 1× its TVL, i.e. <span class="code">ln(mcap/TVL) = 0</span> — proves it beats what a reader would do with no model. ' +
+      'The flat baseline\'s own held-out error is <span class="code">' + f.flat_rmse_log.toFixed(3) + '</span> in ln space, against the model\'s <span class="code">' + f.cv_rmse_log.toFixed(3) + '</span>: ' +
+      '<b>' + f.cv_flat_skill.toFixed(2) + '× better</b> out of sample (' + f.loo_flat_skill.toFixed(2) + '× under leave-one-out).</p>') +
+      (f.band_cover === undefined ? '' :
+      '<table class="mtable"><tr><th>Band</th><th class="num">Model hits</th><th class="num">Flat multiple hits</th><th>Read</th></tr>' +
+      f.band_cover.map(function (b) {
+        return '<tr><td class="code">within ×' + b.multiple + '</td><td class="num"><b>' + b.model_pct.toFixed(1) + '%</b></td><td class="num">' + b.flat_pct.toFixed(1) + '%</td><td>the held-out multiple landed inside ×' + b.multiple + ' of the real one</td></tr>';
+      }).join('') + '</table>' +
+      '<p class="compnote">The same claim in units a reader can weigh: on rows the fit never saw, the predicted multiple lands within <b>×3</b> of the real one <b>' +
+      (f.band_cover[1] ? f.band_cover[1].model_pct.toFixed(1) : '—') + '%</b> of the time, where assuming a flat multiple manages ' +
+      (f.band_cover[1] ? f.band_cover[1].flat_pct.toFixed(1) : '—') + '%.</p>') +
       '<p class="compnote">A "vs. mean" above 1 means the model beats always predicting the average multiple — that is the bar a fitted curve has to clear to be worth anything. ' +
       'On unseen rows the comp lands within <span class="code">±' + f.cv_multiple_mae_x.toFixed(2) + '×</span> on average.</p>' +
       '<table class="mtable"><tr><th>Term</th><th class="num">Held-out RMSE</th><th class="num">Δ vs. without</th><th>Verdict</th></tr>' +

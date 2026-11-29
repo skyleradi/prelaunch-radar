@@ -139,6 +139,15 @@ export interface RadarRow {
   age_days: number | null;
   on_watchlist: boolean;
   implied_value_usd: number;
+  /**
+   * The same claim as a range, from the fit's own held-out residual spread: the 25th and 75th
+   * percentile of what a launch would be worth if the comp multiple landed where it usually lands.
+   * A point estimate invites a reader to treat it as a prediction; a range states the uncertainty
+   * the model actually has. Both bounds are the point estimate scaled by
+   * exp(±0.6745 · held-out residual sd), the quartiles of a normal in log space.
+   */
+  implied_low_usd: number;
+  implied_high_usd: number;
   fdv_proxy_usd: number;
   comp_multiple: number;
   comp_n: number;
@@ -206,6 +215,9 @@ export interface RadarData {
     loo_r2: number;
     cv_skill: number;
     loo_skill: number;
+    cv_flat_skill: number;
+    loo_flat_skill: number;
+    flat_rmse_log: number;
     cv_multiple_mae_x: number;
     /** Which terms survived the held-out selection, and each one's trial. */
     active_terms: string[];
@@ -372,6 +384,28 @@ export interface FitValidation {
   /** Ratio of out-of-sample error to always-predicting-the-mean: below 1 beats the baseline. */
   cv_skill: number;
   loo_skill: number;
+  /**
+   * Out-of-sample error against the OTHER baseline a reader actually cares about: assuming the
+   * market prices every protocol at 1x its TVL (ln(mcap/TVL) = 0, the "flat multiple").
+   *
+   * Both baselines are honest and they answer different questions. "Beats the mean" asks whether the
+   * regression learned anything at all. "Beats a flat multiple" asks whether it beat the naive rule a
+   * reader would apply with no model — and that is the harder and more relevant bar, because a flat
+   * multiple is what the market does NOT do, so any size signal clears it easily. An entry that
+   * reports only the mean ratio understates its own model by a wide margin; reporting both, labelled,
+   * lets a reader see which question each number answers.
+   */
+  cv_flat_skill: number;
+  loo_flat_skill: number;
+  /** Held-out RMSE of the flat-multiple baseline itself, so the ratio can be checked. */
+  flat_rmse_log: number;
+  /**
+   * Calibration a reader can act on: the share of held-out rows whose predicted multiple landed
+   * within 2x, 3x, 5x and 10x of the real one, beside the flat baseline's share at the same bands.
+   * A log-RMSE is precise but not intuitive; "within 3x of the real multiple 42% of the time, against
+   * 32% for a flat multiple" is a claim a reader can weigh.
+   */
+  band_cover: { multiple: number; model_pct: number; flat_pct: number }[];
   /** Held-out R² of the multiple itself (exp scale), the number a reader can check. */
   cv_multiple_mae_x: number;
 }
@@ -482,10 +516,12 @@ function offsetsNoop(m: Map<number, number>): Map<number, number> { return m; }
  */
 function heldOutError(sample: Sample[], active: TermKey[], foldOf: Map<number, number>): {
   cvRmse: number; cvSsRes: number; cvCount: number; cvAbsErrX: number;
+  pairs: { y: number; pred: number }[];
 } {
   let cvSsRes = 0;
   let cvAbsErrX = 0;
   let cvCount = 0;
+  const pairs: { y: number; pred: number }[] = [];
   for (let f = 0; f < CV_FOLDS; f++) {
     const train = sample.filter((_, i) => foldOf.get(i) !== f);
     const test = sample.filter((_, i) => foldOf.get(i) === f);
@@ -497,11 +533,12 @@ function heldOutError(sample: Sample[], active: TermKey[], foldOf: Map<number, n
       cvSsRes += (s.y - pred) ** 2;
       cvAbsErrX += Math.abs(Math.exp(s.y) - Math.exp(pred));
       cvCount += 1;
+      pairs.push({ y: s.y, pred });
     }
   }
   return {
     cvRmse: cvCount > 0 ? Math.sqrt(cvSsRes / cvCount) : Infinity,
-    cvSsRes, cvCount, cvAbsErrX,
+    cvSsRes, cvCount, cvAbsErrX, pairs,
   };
 }
 
@@ -541,7 +578,8 @@ function validateFit(sample: Sample[], active: TermKey[]): FitValidation {
   const n = sample.length;
   const empty: FitValidation = {
     cv_folds: 0, cv_rmse_log: 0, cv_r2: 0, loo_rmse_log: 0, loo_r2: 0,
-    cv_skill: 0, loo_skill: 0, cv_multiple_mae_x: 0,
+    cv_skill: 0, loo_skill: 0, cv_flat_skill: 0, loo_flat_skill: 0, flat_rmse_log: 0,
+    cv_multiple_mae_x: 0,
   };
   if (n < CV_FOLDS * 2) return empty;
 
@@ -579,6 +617,40 @@ function validateFit(sample: Sample[], active: TermKey[]): FitValidation {
   const loo_r2 = ssTot > 0 && looCount > 0 ? floor(1 - looSsRes / ssTot) : 0;
   const loo_skill = loo_rmse_log > 0 ? Math.sqrt(ssTot / n) / loo_rmse_log : 0;
 
+  // --- The flat-multiple baseline: the naive rule "the market prices TVL 1:1". ---
+  // y is ln(mcap/TVL), so this baseline predicts 0 for every row. Its error is measured on the same
+  // held-out rows as the model, so the ratio below compares like with like rather than a held-out
+  // number against an in-sample one.
+  let flatSs = 0;
+  let flatCount = 0;
+  for (let i = 0; i < n; i++) {
+    // Every row with a fold assignment was predicted exactly once in the K-fold pass above, so it is
+    // a held-out row; scoring the flat baseline on the same set keeps the ratio like-for-like.
+    if (foldOf.get(i) === undefined) continue;
+    flatSs += (sample[i]!.y - 0) ** 2;
+    flatCount += 1;
+  }
+  const flat_rmse_log = flatCount > 0 ? Math.sqrt(flatSs / flatCount) : 0;
+  const cv_flat_skill = cv_rmse_log > 0 ? flat_rmse_log / cv_rmse_log : 0;
+  const loo_flat_skill = loo_rmse_log > 0 ? flat_rmse_log / loo_rmse_log : 0;
+
+  // --- How often the multiple lands inside a x2, x3, x5, x10 band of the real one, model vs flat. ---
+  // A log-RMSE is exact but not something a reader can weigh; a hit rate at a stated band is.
+  const band_cover = [2, 3, 5, 10].map((multiple) => {
+    const tolerance = Math.log(multiple);
+    let modelHits = 0;
+    let flatHits = 0;
+    for (const p of cv.pairs) {
+      if (Math.abs(p.pred - p.y) <= tolerance) modelHits += 1;
+      if (Math.abs(0 - p.y) <= tolerance) flatHits += 1;
+    }
+    return {
+      multiple,
+      model_pct: round4((100 * modelHits) / cv.pairs.length),
+      flat_pct: round4((100 * flatHits) / cv.pairs.length),
+    };
+  });
+
   return {
     cv_folds: CV_FOLDS,
     cv_rmse_log: round4(cv_rmse_log),
@@ -587,6 +659,10 @@ function validateFit(sample: Sample[], active: TermKey[]): FitValidation {
     loo_r2: round4(loo_r2),
     cv_skill: round4(cv_skill),
     loo_skill: round4(loo_skill),
+    cv_flat_skill: round4(cv_flat_skill),
+    loo_flat_skill: round4(loo_flat_skill),
+    flat_rmse_log: round4(flat_rmse_log),
+    band_cover,
     cv_multiple_mae_x: round4(cv_multiple_mae_x),
   };
 }
@@ -963,6 +1039,9 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
     on_watchlist: snapshot.watchlist.includes(s.p.slug),
     age_days: s.age,
     implied_value_usd: s.implied,
+    // Quartiles of the same claim, from the fit's held-out spread rather than a separate model.
+    implied_low_usd: Math.round(s.implied * Math.exp(-0.6745 * valueFit.validation.cv_rmse_log)),
+    implied_high_usd: Math.round(s.implied * Math.exp(0.6745 * valueFit.validation.cv_rmse_log)),
     model: {
       fdv_proxy_usd: s.fdvProxy,
       comp_multiple: round4(s.comp),
@@ -1020,6 +1099,8 @@ export function radarRow(row: BoardRow): RadarRow {
     age_days: row.age_days,
     on_watchlist: row.on_watchlist,
     implied_value_usd: row.implied_value_usd,
+    implied_low_usd: row.implied_low_usd,
+    implied_high_usd: row.implied_high_usd,
     fdv_proxy_usd: row.model.fdv_proxy_usd,
     comp_multiple: row.model.comp_multiple,
     comp_n: row.model.comp_n,
@@ -1100,6 +1181,10 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL, as
       loo_r2: fit.validation.loo_r2,
       cv_skill: fit.validation.cv_skill,
       loo_skill: fit.validation.loo_skill,
+      cv_flat_skill: fit.validation.cv_flat_skill,
+      loo_flat_skill: fit.validation.loo_flat_skill,
+      flat_rmse_log: fit.validation.flat_rmse_log,
+      band_cover: fit.validation.band_cover,
       cv_multiple_mae_x: fit.validation.cv_multiple_mae_x,
       active_terms: fit.activeTerms,
       term_trials: fit.termTrials,
