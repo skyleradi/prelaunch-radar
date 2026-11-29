@@ -8,3 +8,7 @@ f2/
 outX/
 outA/
 __pycache__/
+
+# The transcript bundle is an entry artifact, not source: it lives outside the repo
+# (regenerate with cli/makefun.mjs bundle) so the snapshot the gate reads stays source only.
+.entry/
