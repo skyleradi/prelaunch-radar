@@ -113,7 +113,10 @@ function transactionCount(chains: string[]): number {
 
 /** The deposit the model sizes, as a share of TVL, held inside a band a person can actually fund. */
 function depositFor(tvl: number, pct: number): number {
-  return Math.max(1_000, Math.min(250_000, Math.round((tvl * pct) / 100)));
+  // A farm position a reader can actually open. Sizing it as a flat 2% of TVL makes a $2.75B
+  // protocol ask for $55M, which is not a plan but a fantasy; the band keeps every row's position
+  // fundable and, because share_pct divides by TVL, a whale protocol still gets a tiny share.
+  return Math.max(1_000, Math.min(50_000, Math.round((tvl * pct) / 100)));
 }
 
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;

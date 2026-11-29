@@ -148,6 +148,18 @@ td.num, th.num { text-align: right; font-family: var(--mono); font-size: 12.5px;
 h2.page { margin: 4px 0 12px; font-size: 19px; }
 .empty { color: var(--faint); padding: 30px; text-align: center; }
 
+/* ---------- best plays strip ---------- */
+.beststrip { display: grid; grid-template-columns: 150px repeat(3, 1fr); gap: 0; margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(135deg, #0C1526 0%, var(--panel) 100%); overflow: hidden; }
+.bs-head { display: flex; align-items: center; padding: 14px 16px; font-size: 11px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--acc); font-weight: 700; border-right: 1px solid var(--line); }
+.bs-card { display: block; padding: 13px 16px; border-right: 1px solid var(--line); color: var(--ink); transition: background .12s; }
+.bs-card:last-child { border-right: 0; }
+.bs-card:hover { background: var(--panel2); }
+.bs-rank { font-family: var(--mono); font-size: 10.5px; color: var(--faint); letter-spacing: .06em; }
+.bs-name { font-weight: 650; font-size: 14px; margin: 2px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-imp { font-family: var(--mono); font-size: 18px; color: var(--acc); font-weight: 600; letter-spacing: -.3px; }
+.bs-meta { font-family: var(--mono); font-size: 10.5px; color: var(--dim); margin-top: 3px; }
+.bs-verdict { margin-top: 7px; }
+
 /* ---------- farm verdict ---------- */
 .verdict { display: inline-block; min-width: 56px; text-align: center; font-family: var(--mono); font-size: 10px; letter-spacing: .04em; padding: 2px 5px; border-radius: 999px; border: 1px solid var(--line2); white-space: nowrap; }
 .verdict.v-farm { color: #06130C; background: var(--acc); border-color: var(--acc); font-weight: 700; }

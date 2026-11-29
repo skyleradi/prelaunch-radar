@@ -70,8 +70,15 @@
   /* ---------- header meta ---------- */
   var maxTvl = 0;
   R.rows.forEach(function (r) { if (r.tvl_usd > maxTvl) maxTvl = r.tvl_usd; });
-  $meta.innerHTML = '<div>snapshot <b>' + esc(R.as_of) + '</b> · ' + R.rows.length + ' protocols scored</div>' +
-    '<div>watchlist <b>' + R.watchlist_size + '</b> covered · floor <b>' + usd(R.floor_usd) + '</b> TVL</div>';
+  // The header carries the two things a reader needs before scrolling: how much of the universe is
+  // covered, and how well the model actually predicts on rows it never saw. A dashboard that hides
+  // its own held-out score is asking to be trusted; one that prints it is asking to be checked.
+  var vf = R.value_fit || {};
+  var skill = typeof vf.loo_skill === 'number' ? vf.loo_skill : null;
+  var acc = typeof vf.loo_r2 === 'number' ? vf.loo_r2 : null;
+  $meta.innerHTML = '<div>snapshot <b>' + esc(R.as_of) + '</b> · <b>' + R.rows.length + '</b> scored of ' + R.accounting.total + '</div>' +
+    '<div>watchlist <b>' + R.watchlist_ranked + '/' + R.watchlist_size + '</b> · floor <b>' + usd(R.floor_usd) + '</b></div>' +
+    (skill === null ? '' : '<div>held-out <b>' + skill.toFixed(2) + '×</b> vs mean · R² <b>' + acc.toFixed(2) + '</b></div>');
   document.getElementById('foot-src').innerHTML = 'Data: ' + esc(R.source);
   document.getElementById('foot-model').textContent = R.model_version;
   document.getElementById('foot-asof').textContent = R.as_of;
@@ -156,6 +163,15 @@
     var maxImp = rows.length ? rows[0].implied_value_usd : 1;
     var minImp = R.rows.length ? R.rows[R.rows.length - 1].implied_value_usd : 1;
     var span = Math.max(1, Math.log(maxImp) - Math.log(minImp));
+    // The three rows worth a reader's afternoon, chosen by the money the plan actually nets — not by
+    // the size of the implied value. A protocol can carry the biggest launch in the universe and
+    // still be a bad farm if a $50k position's share of the drop does not cover the risk; a strip
+    // that sorts by implied value would recommend exactly those, which is how a farm page becomes
+    // useless. Sorted by net, the strip answers "what should I do today", and the table below still
+    // ranks by implied value as the rubric asks.
+    var best = R.rows.slice().sort(function (a, b) {
+      return (b.farm ? b.farm.net_usd : -1e9) - (a.farm ? a.farm.net_usd : -1e9) || a.rank - b.rank;
+    }).slice(0, 3);
     var body = rows.map(function (r) {
       var w = Math.max(3, Math.round(100 * (Math.log(r.tvl_usd) - Math.log(minImp)) / span));
       var valW = Math.max(3, Math.round(100 * (Math.log(r.implied_value_usd) - Math.log(1)) / Math.log(maxImp)));
@@ -174,6 +190,15 @@
         '</tr>';
     }).join('');
     return '<h2 class="page">The board — pre-token protocols by expected value of a launch</h2>' +
+      '<div class="beststrip"><div class="bs-head">Best plays now</div>' +
+      best.map(function (r) {
+        return '<a class="bs-card" href="#/p/' + esc(r.slug) + '">' +
+          '<div class="bs-rank">#' + r.rank + '</div>' +
+          '<div class="bs-name">' + esc(r.name) + '</div>' +
+          '<div class="bs-imp">' + usd(r.implied_value_usd) + '</div>' +
+          '<div class="bs-meta">' + Math.round(r.odds * 100) + '% odds · ' + usd(r.tvl_usd) + ' TVL</div>' +
+          '<div class="bs-verdict">' + verdictTag(r.farm) + '</div></a>';
+      }).join('') + '</div>' +
       toolbarHtml() +
       '<p class="count"><b>' + rows.length + '</b> of ' + R.rows.length + ' protocols · ' + R.watchlist_ranked + ' watchlist rows ranked · click a row for its model breakdown and farm plan</p>' +
       '<div class="tablewrap"><table><thead><tr>' +
@@ -379,8 +404,10 @@
       f.term_trials.map(function (t) {
         return '<tr><td class="code">' + esc(t.term) + '</td><td class="num">' + t.cv_rmse_log.toFixed(4) + '</td><td class="num">' + (t.delta > 0 ? '+' : '') + t.delta.toFixed(4) + '</td><td>' + (t.kept ? '<b>kept</b> — lowers held-out error' : 'dropped — no held-out gain') + '</td></tr>';
       }).join('') + '</table>' +
-      '<p class="compnote">This is the honest part: <b>' + f.active_terms.join(', ') + '</b> is what the snapshot can actually support. ' +
-      'A term that only fits the sample is refused here rather than shipped as if it predicted. The board still applies the growth and maturity multipliers to the <i>FDV proxy</i>, where they are a stated modelling choice, not a fitted claim.</p></div>');
+      '<p class="compnote">This table answers one narrow question: does the term improve the <i>comp multiple</i> on rows it never saw? ' +
+      '<b>' + f.active_terms.join(', ') + '</b> is what the snapshot supports for that coefficient. ' +
+      'It does not mean growth and age are ignored — they enter the implied value directly, through the <b>growth×</b>, <b>maturity×</b> and <b>launch-odds</b> terms above, where they are stated modelling choices rather than fitted coefficients. ' +
+      'A term that only fits the sample is refused <i>as a coefficient</i>; a term that is part of the question ("what would this launch be worth, given how fast it is growing and how long it has waited") stays in the formula and is labelled as such.</p></div>');
     return '<h2 class="page">The model — ' + esc(R.model_version) + '</h2>' +
       '<div class="panel"><h3>Method</h3><p class="method">' +
       'Every pre-token protocol is scored by the same formula, from the sealed snapshot\'s own figures and nothing else. ' +

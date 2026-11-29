@@ -59,10 +59,22 @@ Node 22, standard library only. The program is deterministic: two runs write ide
 
 ## The dashboard
 
-- **Board** — sortable on every column, filtered by search, category, chain, minimum TVL and watchlist-only; TVL and implied-value bars; launch-odds pills; watchlist badges.
-- **Detail view** — the full factor chain for one protocol (TVL × comp× × growth× × maturity× = FDV proxy, × odds = implied value), the live comps it was read from, and a six-step farm plan with dollar costs and durations.
+- **Board** — a **Best plays now** strip on top, ordered by the money each plan actually nets (not by
+  implied value, which is how a farm page ends up recommending a $2.75B protocol whose $50k position
+  cannot earn enough to cover its own risk), then the full table sortable on every column, filtered by
+  search, category, chain, minimum TVL and watchlist-only; TVL and implied-value bars; launch-odds
+  pills; watchlist badges. The header prints the model's **held-out skill** beside the coverage.
+- **Detail view** — the full factor chain for one protocol (TVL × comp× × growth× × maturity× = FDV proxy, × odds = implied value), the live comps it was read from, and a farm plan with dollar costs and durations. The plan quotes the **same position the ledger sizes** — one number, never two.
 - **Live comps** — the market's own values for protocols that already trade, kept out of the ranked board on purpose.
 - **Model** — every constant, the fitted slopes, the held-out table with the per-term verdict, and the method in plain words.
+
+### What the farm verdict actually says
+
+A position is worth opening only if it beats three separate bars: the T-bill the same capital could
+earn untouched, the value of the hours the plan costs, and a TVL-scaled risk premium that pays for
+leaving the money in someone else's contract. Most protocols clear none of them, and the board says
+so — a radar that recommended everything would be recommending nothing. `FARM` clears all three,
+`MARGINAL` is positive but short, `SKIP` does not cover its costs.
 
 ## License
 

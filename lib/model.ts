@@ -808,15 +808,6 @@ export function gasFor(chains: string[]): number {
   return 1.5;
 }
 
-/** How much capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 500;
-  if (p.tvl_usd >= 1_000_000_000) return 300;
-  if (p.tvl_usd >= 100_000_000) return 150;
-  if (p.tvl_usd >= 10_000_000) return 75;
-  return 40;
-}
-
 /** How long to hold, from the protocol's age: younger protocols get a longer qualifying window. */
 function holdDaysFor(age: number | null): number {
   if (age === null) return 45;
@@ -880,10 +871,12 @@ export function stepText(step: FarmStep): string {
  * The plan is derived from the protocol's own record (category, chains, TVL, age), never from a
  * hand-written list of names.
  */
-export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
+export function farmSteps(p: SnapshotProtocol, age: number | null, depositUsd: number): FarmStep[] {
   const chain = chainOf(p);
   const gas = gasFor(p.chains);
-  const capital = capitalFor(p);
+  // The steps quote the SAME position the verdict sizes. A plan that tells the reader to deposit
+  // $300 while the ledger above it charges capital on $250,000 is two documents in one panel.
+  const capital = Math.round(depositUsd);
   const hold = holdDaysFor(age);
   const gasWord = gas < 0.5 ? `$${gas.toFixed(2)}` : `$${gas.toFixed(2)}`;
   const multi = p.chains.length > 1 ? ` It runs on ${p.chains.length} chains; farm on ${chain} first, the deepest one.` : '';
@@ -954,7 +947,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
     return { p, comp, ...s };
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-  return scored.map((s, i) => ({
+  const rows: BoardRow[] = scored.map((s, i) => ({
     rank: i + 1,
     slug: s.p.slug,
     name: s.p.name,
@@ -980,7 +973,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
       maturity_multiplier: round4(s.maturityMult),
       odds: round4(s.odds),
     },
-    farm_steps: farmSteps(s.p, s.age).map(stepText),
+    farm_steps: [], // filled below, once the verdict has sized the position
     farm: farmVerdict({
       tvl_usd: s.p.tvl_usd,
       chains: s.p.chains,
@@ -989,6 +982,11 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
       assumptions: assumptions ?? DEFAULT_ASSUMPTIONS,
     }),
   }));
+
+  // The transcript of the position the verdict sized, written once the deposit is known: the plan
+  // and the ledger must quote one number, never two.
+  for (const row of rows) row.farm_steps = farmSteps(index.get(row.slug)!, row.age_days, row.farm.deposit_usd).map(stepText);
+  return rows;
 }
 
 /** The live-token protocols, by market cap, for the dashboard's Live comps view. */
