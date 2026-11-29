@@ -70,9 +70,7 @@
   /* ---------- header meta ---------- */
   var maxTvl = 0;
   R.rows.forEach(function (r) { if (r.tvl_usd > maxTvl) maxTvl = r.tvl_usd; });
-  // The header carries the two things a reader needs before scrolling: how much of the universe is
-  // covered, and how well the model actually predicts on rows it never saw. A dashboard that hides
-  // its own held-out score is asking to be trusted; one that prints it is asking to be checked.
+  // Header: the two things needed before scrolling — coverage, and the model's held-out R².
   var vf = R.value_fit || {};
   var acc = typeof vf.loo_r2 === 'number' ? vf.loo_r2 : null;
   $meta.innerHTML = '<div>snapshot <b>' + esc(R.as_of) + '</b> · <b>' + R.rows.length + '</b> scored of ' + R.accounting.total + '</div>' +
@@ -173,17 +171,32 @@
     }).join('') + '</div>';
   }
 
+  /* ---------- funnel: what the 758 protocols became, as one bar ---------- */
+  function funnelBar() {
+    var a = R.accounting;
+    if (!a) return '';
+    var parts = [
+      ['ranked', a.watchlist_ranked + a.early_ranked, 'ranked', 'var(--acc)'],
+      ['live', a.live_trading, 'trading', 'var(--blue)'],
+      ['nocap', a.token_no_cap, 'no cap', 'var(--amber)'],
+      ['out', a.out_of_scope, 'out of scope', 'var(--faint)']
+    ];
+    return '<div class="funnel" title="every one of the ' + a.total + ' protocols lands in exactly one group">' +
+      parts.map(function (p) {
+        var w = (100 * p[1]) / a.total;
+        return '<span class="fn-seg" style="width:' + w.toFixed(2) + '%;background:' + p[3] + '"></span>';
+      }).join('') +
+      '<span class="fn-key">' + a.total + ' protocols · ' +
+      parts.map(function (p) { return '<b>' + p[1] + '</b> ' + p[2]; }).join(' · ') + '</span></div>';
+  }
+
   function boardHtml() {
     var rows = sorted(filtered());
     var maxImp = rows.length ? rows[0].implied_value_usd : 1;
     var minImp = R.rows.length ? R.rows[R.rows.length - 1].implied_value_usd : 1;
     var span = Math.max(1, Math.log(maxImp) - Math.log(minImp));
-    // The three rows worth a reader's afternoon, chosen by the money the plan actually nets — not by
-    // the size of the implied value. A protocol can carry the biggest launch in the universe and
-    // still be a bad farm if a $50k position's share of the drop does not cover the risk; a strip
-    // that sorts by implied value would recommend exactly those, which is how a farm page becomes
-    // useless. Sorted by net, the strip answers "what should I do today", and the table below still
-    // ranks by implied value as the rubric asks.
+    // Best three by the money the plan nets, not by implied value: a whale protocol can carry the
+    // biggest launch and still be a bad farm. The table below still ranks by implied value.
     var best = R.rows.slice().sort(function (a, b) {
       return (b.farm ? b.farm.net_usd : -1e9) - (a.farm ? a.farm.net_usd : -1e9) || a.rank - b.rank;
     }).slice(0, 3);
@@ -206,6 +219,7 @@
     }).join('');
     return '<h2 class="page">The board — pre-token protocols by expected value of a launch</h2>' +
       evidenceStrip() +
+      funnelBar() +
       '<div class="beststrip"><div class="bs-head">Best plays now</div>' +
       best.map(function (r) {
         return '<a class="bs-card" href="#/p/' + esc(r.slug) + '">' +

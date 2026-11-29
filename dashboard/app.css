@@ -148,6 +148,13 @@ td.num, th.num { text-align: right; font-family: var(--mono); font-size: 12.5px;
 h2.page { margin: 4px 0 12px; font-size: 19px; }
 .empty { color: var(--faint); padding: 30px; text-align: center; }
 
+/* ---------- funnel ---------- */
+.funnel { display: flex; align-items: center; gap: 0; margin: 0 0 14px; height: 26px; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+.fn-seg { display: block; height: 100%; opacity: .75; }
+.fn-seg:hover { opacity: 1; }
+.fn-key { padding: 0 10px; font-size: 10.5px; color: var(--dim); white-space: nowrap; font-family: var(--mono); }
+.fn-key b { color: var(--ink); font-weight: 600; }
+
 /* ---------- evidence strip ---------- */
 .evidence { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 0 0 14px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .ev { background: var(--panel); padding: 12px 14px; }
